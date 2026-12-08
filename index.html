@@ -1,0 +1,352 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ふるさと納税 上限計算</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ふるさと上限">
+<meta name="theme-color" content="#1d3557">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&display=swap">
+<style>
+/* Layout: 1カラムのスマホアプリ。上に結果カード（入力に合わせて即時更新）、下に入力カード群 */
+:root{
+  --bg:#eef2f6; --surface:#ffffff; --ink:#15243a; --muted:#5d6b7e; --line:#d6dee8;
+  --ai:#1d3557;          /* 藍：ブランド色 */
+  --ai-soft:#e3eaf3;
+  --kin:#c98a12;         /* 山吹：結果のアクセント */
+  --kin-soft:#fbf1dc;
+  --warn:#a3402b;
+  --font:"Zen Kaku Gothic New","Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",system-ui,sans-serif;
+  --r:14px;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0e1622; --surface:#172234; --ink:#e8edf4; --muted:#9aa8ba; --line:#2a3a52;
+  --ai:#8fb3e0; --ai-soft:#1f3049; --kin:#f0b647; --kin-soft:#2d2614; --warn:#f08a72; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0e1622; --surface:#172234; --ink:#e8edf4; --muted:#9aa8ba; --line:#2a3a52;
+  --ai:#8fb3e0; --ai-soft:#1f3049; --kin:#f0b647; --kin-soft:#2d2614; --warn:#f08a72; color-scheme:dark}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:15px;line-height:1.6;-webkit-tap-highlight-color:transparent}
+.app{max-width:520px;margin:0 auto;padding-block:12px 40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));
+  display:flex;flex-direction:column;gap:14px}
+header{display:flex;align-items:center;gap:10px;padding-top:4px}
+.logo{width:36px;height:36px;border-radius:10px;background:var(--ai);display:grid;place-items:center;flex:none}
+.logo svg{width:22px;height:22px}
+header h1{font-size:18px;font-weight:900;margin:0;letter-spacing:.02em}
+header p{margin:0;font-size:12px;color:var(--muted)}
+
+/* 結果 */
+.result{background:var(--ai);color:#fff;border-radius:18px;padding:18px 18px 16px;position:relative;overflow:hidden}
+:root[data-theme="dark"] .result{color:#0e1622}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .result{color:#0e1622}}
+.result .lbl{font-size:12px;letter-spacing:.08em;opacity:.85}
+.result .amt{font-size:42px;font-weight:900;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;margin-top:2px}
+.result .amt small{font-size:18px;font-weight:700;margin-left:4px}
+.result .sub{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.chip{font-size:12px;border-radius:999px;padding:3px 10px;background:rgba(255,255,255,.16);font-variant-numeric:tabular-nums}
+:root[data-theme="dark"] .chip{background:rgba(0,0,0,.14)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]) .chip{background:rgba(0,0,0,.14)}}
+.result .mark{position:absolute;right:-18px;top:-18px;width:120px;height:120px;border-radius:50%;border:14px solid var(--kin);opacity:.55}
+.note-zero{margin-top:8px;font-size:13px;background:rgba(255,255,255,.14);border-radius:10px;padding:8px 10px}
+
+/* カード */
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.card h2{font-size:14px;font-weight:700;margin:0 0 12px;color:var(--ai);letter-spacing:.04em}
+.field{display:flex;flex-direction:column;gap:6px}
+.field + .field{margin-top:14px}
+label,.flabel{font-size:13px;font-weight:500}
+.hint{font-size:12px;color:var(--muted)}
+.money{display:flex;align-items:center;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);overflow:hidden}
+.money:focus-within{border-color:var(--ai)}
+.money input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:22px;font-weight:700;color:var(--ink);padding:10px 12px;text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.money span{padding-right:12px;color:var(--muted);font-size:14px}
+input[type=range]{width:100%;accent-color:var(--ai)}
+
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.seg button{font:inherit;font-size:13px;padding:10px 4px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed="true"]{border-color:var(--ai);background:var(--ai-soft);color:var(--ai);font-weight:700}
+
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0;padding-top:0}
+.row .t{min-width:0}
+.row .t b{font-weight:500;font-size:14px;display:block}
+.stepper{display:flex;align-items:center;gap:6px;flex:none}
+.stepper button{width:36px;height:36px;border-radius:50%;border:1.5px solid var(--line);background:var(--bg);color:var(--ai);font-size:20px;line-height:1;cursor:pointer;font-family:inherit}
+.stepper output{width:24px;text-align:center;font-weight:700;font-size:17px;font-variant-numeric:tabular-nums}
+
+.toggle{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
+.toggle input{width:18px;height:18px;accent-color:var(--ai)}
+
+button:focus-visible,input:focus-visible{outline:2px solid var(--kin);outline-offset:2px}
+
+details{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:0 16px}
+summary{cursor:pointer;padding:14px 0;font-weight:700;font-size:14px;color:var(--ai);list-style:none;display:flex;justify-content:space-between}
+summary::after{content:"＋";color:var(--muted)}
+details[open] summary::after{content:"－"}
+table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:12px}
+td{padding:6px 0;border-top:1px dashed var(--line);vertical-align:top}
+td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:8px}
+tr.sum td{font-weight:700;border-top:1.5px solid var(--ink)}
+.formula{font-size:12px;background:var(--kin-soft);border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.7}
+.formula b{color:var(--kin)}
+
+.tips{font-size:12px;color:var(--muted);line-height:1.75;padding:0 4px}
+.tips ul{margin:6px 0 0;padding-left:1.2em}
+.tips strong{color:var(--warn);font-weight:700}
+@media (prefers-reduced-motion:no-preference){.amt{transition:color .2s}}
+</style>
+
+<div class="app">
+  <header>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></svg>
+    </div>
+    <div>
+      <h1>ふるさと納税 上限計算</h1>
+      <p>会社員・個人事業主向け・令和8年（2026年）分の目安</p>
+    </div>
+  </header>
+
+  <section class="result" aria-live="polite">
+    <div class="mark" aria-hidden="true"></div>
+    <div class="lbl">自己負担2,000円で寄附できる上限の目安</div>
+    <div class="amt"><span id="limit">—</span><small>円</small></div>
+    <div class="sub">
+      <span class="chip">所得税率 <b id="rate">—</b></span>
+      <span class="chip">住民税所得割 <b id="juminWari">—</b></span>
+    </div>
+    <div class="note-zero" id="zeroNote" hidden>住民税の所得割がかからないため、寄附しても税金は戻りません。</div>
+  </section>
+
+  <section class="card">
+    <h2>収入</h2>
+    <div class="field">
+      <div class="flabel">収入の種類（あてはまるものをすべて選択）</div>
+      <div class="seg" role="group" aria-label="収入の種類">
+        <button type="button" data-itype="kyuyo" aria-pressed="true">給与</button>
+        <button type="button" data-itype="jigyo" aria-pressed="false">事業</button>
+        <button type="button" data-itype="fudosan" aria-pressed="false">不動産</button>
+      </div>
+    </div>
+    <div class="field" id="kyuyoField">
+      <label for="income">給与の年収（額面）</label>
+      <div class="money"><input id="income" type="text" inputmode="numeric" value="500" autocomplete="off"><span>万円</span></div>
+      <input id="incomeRange" type="range" min="100" max="3000" step="10" value="500" aria-label="年収スライダー">
+      <span class="hint">源泉徴収票の「支払金額」。賞与も含めた1年分の合計です。</span>
+    </div>
+    <div class="field" id="jigyoField" hidden>
+      <label for="jigyo">事業所得（青色申告特別控除後）</label>
+      <div class="money"><input id="jigyo" type="text" inputmode="numeric" value="400" autocomplete="off"><span>万円</span></div>
+      <label class="toggle"><input id="jigyoLoss" type="checkbox"> 赤字（マイナス）</label>
+      <span class="hint">売上から経費と青色申告特別控除（65万円など）を引いた金額。確定申告書の「所得金額等」の事業欄です。</span>
+    </div>
+    <div class="field" id="fudosanField" hidden>
+      <label for="fudosan">不動産所得（青色申告特別控除後）</label>
+      <div class="money"><input id="fudosan" type="text" inputmode="numeric" value="200" autocomplete="off"><span>万円</span></div>
+      <label class="toggle"><input id="fudosanLoss" type="checkbox"> 赤字（マイナス）</label>
+      <span class="hint">家賃収入から経費（減価償却費・借入金利子など）と青色申告特別控除を引いた金額。赤字のうち土地を買うための借入金の利子は他の所得と相殺できないので、その分は除いて入力してください。</span>
+    </div>
+    <div class="field">
+      <div class="flabel" id="siLabel">社会保険料（健康保険・厚生年金・雇用保険）</div>
+      <label class="toggle"><input id="siAuto" type="checkbox" checked> <span id="siAutoLabel">給与年収の15%で自動計算する</span></label>
+      <div class="money" id="siBox" hidden><input id="si" type="text" inputmode="numeric" value="75" autocomplete="off"><span>万円</span></div>
+      <span class="hint" id="siHint">自動：<b id="siAutoVal">75</b>万円。<span id="siHintText">源泉徴収票の「社会保険料等の金額」を入れると精度が上がります。</span></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>家族</h2>
+    <div class="field">
+      <div class="flabel">配偶者控除</div>
+      <div class="seg" role="group" aria-label="配偶者控除">
+        <button type="button" data-spouse="none" aria-pressed="true">なし</button>
+        <button type="button" data-spouse="ippan" aria-pressed="false">あり</button>
+        <button type="button" data-spouse="rojin" aria-pressed="false">あり(70歳〜)</button>
+      </div>
+      <span class="hint">配偶者の年収が123万円以下（給与のみの場合）なら「あり」。共働きなら「なし」。</span>
+    </div>
+    <div class="field" style="margin-top:18px">
+      <div class="flabel">扶養している家族（16歳以上）</div>
+      <div>
+        <div class="row"><div class="t"><b>16〜18歳・23〜69歳</b><span class="hint">高校生など</span></div>
+          <div class="stepper" data-key="ippan"><button type="button" aria-label="減らす">−</button><output>0</output><button type="button" aria-label="増やす">＋</button></div></div>
+        <div class="row"><div class="t"><b>19〜22歳</b><span class="hint">大学生など（特定扶養）</span></div>
+          <div class="stepper" data-key="tokutei"><button type="button" aria-label="減らす">−</button><output>0</output><button type="button" aria-label="増やす">＋</button></div></div>
+        <div class="row"><div class="t"><b>70歳以上・同居の親</b><span class="hint">同居老親等</span></div>
+          <div class="stepper" data-key="doukyo"><button type="button" aria-label="減らす">−</button><output>0</output><button type="button" aria-label="増やす">＋</button></div></div>
+        <div class="row"><div class="t"><b>70歳以上・その他</b><span class="hint">別居の親など</span></div>
+          <div class="stepper" data-key="rojin"><button type="button" aria-label="減らす">−</button><output>0</output><button type="button" aria-label="増やす">＋</button></div></div>
+      </div>
+      <span class="hint">15歳以下の子は扶養控除がないため、上限額に影響しません。</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>その他の控除（わかれば）</h2>
+    <div class="field">
+      <label for="ideco">iDeCo・小規模企業共済の掛金（年額）</label>
+      <div class="money"><input id="ideco" type="text" inputmode="numeric" value="0" autocomplete="off"><span>万円</span></div>
+    </div>
+    <div class="field">
+      <label for="other">生命保険料控除・医療費控除など</label>
+      <div class="money"><input id="other" type="text" inputmode="numeric" value="0" autocomplete="off"><span>万円</span></div>
+      <span class="hint">控除される額を入力（住民税も同じ額で計算します）。</span>
+    </div>
+  </section>
+
+  <details>
+    <summary>計算の内訳</summary>
+    <div class="formula">
+      上限額 ＝ <b>住民税所得割 × 20%</b> ÷（90% − 所得税率 × 1.021）＋ 2,000円
+    </div>
+    <table id="breakdown"></table>
+  </details>
+
+  <div class="tips">
+    <strong>ご注意</strong>
+    <ul>
+      <li>あくまで目安です。上限ぎりぎりではなく、少し余裕を持った金額で寄附するのがおすすめです。</li>
+      <li>住宅ローン控除を受けている方、配偶者特別控除・ひとり親控除・障害者控除の対象の方、給与・事業・不動産以外の所得（株式・年金など）がある方は、実際の上限と差が出ます。</li>
+      <li>給与がある場合、社会保険料は給与年収の15%で自動計算します（不動産・事業の分の国保はかかりません）。給与がない場合の自動計算は、国民年金と国民健康保険のおおよその金額です。お住まいの市区町村で国保の額は変わるため、実際の支払額を入れてください。</li>
+      <li>令和7年度税制改正（基礎控除・給与所得控除の引上げ）を反映しています。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(() => {
+  // ===== 税制の定数（改正があればここを直す） =====
+  const kyuyoKojo = g => g <= 1900000 ? 650000
+    : g <= 3600000 ? g * 0.3 + 80000
+    : g <= 6600000 ? g * 0.2 + 440000
+    : g <= 8500000 ? g * 0.1 + 1100000 : 1950000;
+  const kisoShotoku = s => s <= 1320000 ? 950000 : s <= 3360000 ? 880000 : s <= 4890000 ? 680000
+    : s <= 6550000 ? 630000 : s <= 23500000 ? 580000 : s <= 24000000 ? 480000
+    : s <= 24500000 ? 320000 : s <= 25000000 ? 160000 : 0;
+  const kisoJumin = s => s <= 24000000 ? 430000 : s <= 24500000 ? 290000 : s <= 25000000 ? 150000 : 0;
+  // 配偶者控除 [所得税, 住民税, 調整控除の差額]（本人の合計所得で段階）
+  const spouseTbl = (type, s) => {
+    if (type === "none") return [0, 0, 0];
+    const r = type === "rojin";
+    if (s <= 9000000) return r ? [480000, 380000, 100000] : [380000, 330000, 50000];
+    if (s <= 9500000) return r ? [320000, 260000, 60000] : [260000, 220000, 40000];
+    if (s <= 10000000) return r ? [160000, 130000, 30000] : [130000, 110000, 20000];
+    return [0, 0, 0];
+  };
+  const depTbl = { ippan: [380000, 330000, 50000], tokutei: [630000, 450000, 180000],
+                   doukyo: [580000, 450000, 130000], rojin: [480000, 380000, 100000] };
+  const taxRate = t => t <= 1950000 ? 0.05 : t <= 3300000 ? 0.10 : t <= 6950000 ? 0.20
+    : t <= 9000000 ? 0.23 : t <= 18000000 ? 0.33 : t <= 40000000 ? 0.40 : 0.45;
+
+  // ===== 状態 =====
+  // 事業所得の場合の社会保険料の概算：国民年金（月17,510円×12）＋国保（所得割 約11%＋均等割等 約5万円、上限109万円）
+  const kokuminSI = shotoku => 17510 * 12 + Math.min(1090000, Math.max(0, shotoku - 430000) * 0.11 + 50000);
+
+  const st = { inc: { kyuyo: true, jigyo: false, fudosan: false }, spouse: "none", ippan: 0, tokutei: 0, doukyo: 0, rojin: 0 };
+  const $ = id => document.getElementById(id);
+  const man = el => { const v = parseFloat(String(el.value).replace(/[^\d.]/g, "")); return isNaN(v) ? 0 : v * 10000; };
+  const yen = n => Math.round(n).toLocaleString("ja-JP");
+  const floor1000 = n => Math.max(0, Math.floor(n / 1000) * 1000);
+
+  function calc() {
+    const useK = st.inc.kyuyo, useJ = st.inc.jigyo, useF = st.inc.fudosan;
+    const gross = useK ? man($("income")) : 0;
+    const jigyo = useJ ? man($("jigyo")) * ($("jigyoLoss").checked ? -1 : 1) : 0;
+    const fudosan = useF ? man($("fudosan")) * ($("fudosanLoss").checked ? -1 : 1) : 0;
+    const kKojo = useK ? Math.min(gross, kyuyoKojo(gross)) : 0;
+    const kyuyoShotoku = Math.max(0, Math.floor(gross - kKojo));
+    const goukei = Math.max(0, kyuyoShotoku + jigyo + fudosan);  // 赤字は損益通算
+
+    const siEst = Math.round(useK ? gross * 0.15 : kokuminSI(Math.max(0, jigyo + fudosan)));
+    const si = $("siAuto").checked ? siEst : man($("si"));
+    $("siAutoVal").textContent = (Math.round(siEst / 1000) / 10).toLocaleString("ja-JP");
+    const ideco = man($("ideco")), other = man($("other"));
+    const [spS, spJ, spD] = spouseTbl(st.spouse, goukei);
+    let depS = 0, depJ = 0, depD = 0;
+    for (const k of Object.keys(depTbl)) { depS += depTbl[k][0] * st[k]; depJ += depTbl[k][1] * st[k]; depD += depTbl[k][2] * st[k]; }
+    const common = si + ideco + other;
+    const kojoS = common + kisoShotoku(goukei) + spS + depS;
+    const kojoJ = common + kisoJumin(goukei) + spJ + depJ;
+
+    const kazeiS = floor1000(goukei - kojoS);
+    const kazeiJ = floor1000(goukei - kojoJ);
+    const rate = kazeiS > 0 ? taxRate(kazeiS) : 0;
+
+    // 調整控除
+    let chosei = 0;
+    if (goukei <= 25000000 && kazeiJ > 0) {
+      const diff = 50000 + spD + depD;
+      chosei = kazeiJ <= 2000000 ? Math.min(diff, kazeiJ) * 0.05
+        : Math.max(diff - (kazeiJ - 2000000), 50000) * 0.05;
+    }
+    const wari = Math.max(0, Math.floor((kazeiJ * 0.10 - chosei) / 100) * 100);
+    const limit = wari > 0 ? wari * 0.2 / (0.9 - rate * 1.021) + 2000 : 0;
+
+    $("limit").textContent = wari > 0 ? yen(Math.floor(limit / 100) * 100) : "0";
+    $("rate").textContent = Math.round(rate * 100) + "%";
+    $("juminWari").textContent = yen(wari) + "円";
+    $("zeroNote").hidden = wari > 0;
+
+    const rows = [
+      ...(useK ? [["給与収入", gross], ["給与所得控除", -kKojo], ["給与所得", kyuyoShotoku, 1]] : []),
+      ...(useJ ? [["事業所得（青色控除後）", jigyo]] : []),
+      ...(useF ? [["不動産所得（青色控除後）", fudosan]] : []),
+      ["合計所得", goukei, 1],
+      ["社会保険料控除", -si], ["iDeCo等・その他の控除", -(ideco + other)],
+      ["基礎控除（所得税／住民税）", null, 0, yen(kisoShotoku(goukei)) + "／" + yen(kisoJumin(goukei))],
+      ["配偶者・扶養控除（所得税／住民税）", null, 0, yen(spS + depS) + "／" + yen(spJ + depJ)],
+      ["課税所得（所得税）", kazeiS, 1], ["課税所得（住民税）", kazeiJ, 1],
+      ["調整控除", -Math.floor(chosei)], ["住民税所得割", wari, 1],
+    ];
+    $("breakdown").innerHTML = rows.map(([k, v, s, txt]) =>
+      `<tr class="${s ? "sum" : ""}"><td>${k}</td><td>${txt ?? (v < 0 ? "−" + yen(-v) : yen(v))}円</td></tr>`).join("");
+  }
+
+  // ===== 入力 =====
+  const inc = $("income"), rng = $("incomeRange");
+  inc.addEventListener("input", () => { rng.value = Math.min(3000, man(inc) / 10000); calc(); });
+  rng.addEventListener("input", () => { inc.value = rng.value; calc(); });
+  ["si", "ideco", "other", "jigyo", "fudosan"].forEach(id => $(id).addEventListener("input", calc));
+  ["jigyoLoss", "fudosanLoss"].forEach(id => $(id).addEventListener("change", calc));
+  document.querySelectorAll("[data-itype]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.itype;
+    const next = { ...st.inc, [k]: !st.inc[k] };
+    if (!Object.values(next).some(Boolean)) return;  // 1つは選択したままにする
+    st.inc = next;
+    b.setAttribute("aria-pressed", st.inc[k]);
+    $("kyuyoField").hidden = !st.inc.kyuyo;
+    $("jigyoField").hidden = !st.inc.jigyo;
+    $("fudosanField").hidden = !st.inc.fudosan;
+    const self = !st.inc.kyuyo;
+    $("siLabel").textContent = self ? "社会保険料（国民年金・国民健康保険）" : "社会保険料（健康保険・厚生年金・雇用保険）";
+    $("siAutoLabel").textContent = self ? "国民年金＋国保の概算で自動計算する" : "給与年収の15%で自動計算する";
+    $("siHintText").textContent = self ? "実際に払った国民年金・国保（家族分も含む）を入れると精度が上がります。"
+      : "源泉徴収票の「社会保険料等の金額」を入れると精度が上がります。";
+    calc();
+  }));
+  document.querySelectorAll(".money input").forEach(el => el.addEventListener("focus", () => el.select()));
+  $("siAuto").addEventListener("change", e => {
+    $("siBox").hidden = e.target.checked;
+    $("siHint").hidden = !e.target.checked;
+    if (!e.target.checked) $("si").value = $("siAutoVal").textContent.replace(/,/g, "");
+    calc();
+  });
+  document.querySelectorAll("[data-spouse]").forEach(b => b.addEventListener("click", () => {
+    st.spouse = b.dataset.spouse;
+    document.querySelectorAll("[data-spouse]").forEach(x => x.setAttribute("aria-pressed", x === b));
+    calc();
+  }));
+  document.querySelectorAll(".stepper").forEach(sp => {
+    const [minus, plus] = sp.querySelectorAll("button"), out = sp.querySelector("output"), k = sp.dataset.key;
+    const set = n => { st[k] = Math.max(0, Math.min(9, n)); out.textContent = st[k]; calc(); };
+    minus.addEventListener("click", () => set(st[k] - 1));
+    plus.addEventListener("click", () => set(st[k] + 1));
+  });
+  calc();
+})();
+</script>
